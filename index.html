@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>VOID BREACH — 탑다운 슈팅</title>
+<style>
+  :root{
+    --bg-deep:#080b12;
+    --bg-panel:#0f1420;
+    --line:#1c2536;
+    --cyan:#3ee6d8;
+    --magenta:#ff3d6e;
+    --amber:#ffb03b;
+    --ink:#c9d6e3;
+    --ink-dim:#5c6b82;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  html,body{
+    margin:0; padding:0; height:100%; overflow:hidden;
+    background:var(--bg-deep);
+    font-family:'Courier New', ui-monospace, monospace;
+    color:var(--ink);
+    user-select:none;
+  }
+  #app{
+    display:flex; flex-direction:column; height:100%; width:100%;
+  }
+  .ad-slot{
+    flex:0 0 auto;
+    display:flex; align-items:center; justify-content:center;
+    background:var(--bg-panel);
+    border-bottom:1px solid var(--line);
+    color:var(--ink-dim);
+    font-size:11px;
+    letter-spacing:.15em;
+    height:50px;
+    text-transform:uppercase;
+  }
+  .ad-slot.bottom{ border-bottom:none; border-top:1px solid var(--line); }
+  .ad-slot span{
+    border:1px dashed var(--line);
+    padding:6px 14px;
+    border-radius:2px;
+  }
+  #stage{
+    position:relative;
+    flex:1 1 auto;
+    min-height:0;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    background:
+      radial-gradient(ellipse at 50% 0%, #101828 0%, var(--bg-deep) 60%);
+  }
+  canvas{
+    display:block;
+    background:var(--bg-deep);
+    touch-action:none;
+    max-width:100%;
+    max-height:100%;
+  }
+  /* HUD */
+  #hud{
+    position:absolute; top:10px; left:12px; right:12px;
+    display:flex; justify-content:space-between; align-items:flex-start;
+    pointer-events:none;
+    font-size:13px;
+    letter-spacing:.08em;
+  }
+  #hud .block{
+    background:rgba(8,11,18,.55);
+    border:1px solid var(--line);
+    padding:6px 10px;
+    border-radius:2px;
+  }
+  #hud .label{ color:var(--ink-dim); font-size:10px; letter-spacing:.15em; }
+  #hud .val{ color:var(--cyan); font-size:16px; font-weight:bold; }
+  #hud .val.hp{ color:var(--magenta); }
+  #hud .val.wave{ color:var(--amber); }
+
+  #healthbar-wrap{ width:120px; height:8px; background:#1c2536; border-radius:2px; overflow:hidden; margin-top:4px;}
+  #healthbar{ height:100%; width:100%; background:linear-gradient(90deg,var(--magenta),#ff8a3d); transition:width .15s;}
+
+  /* Overlays */
+  .overlay{
+    position:absolute; inset:0;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    background:rgba(6,8,13,.88);
+    text-align:center; gap:14px;
+    z-index:20;
+  }
+  .overlay.hidden{ display:none; }
+  .title{
+    font-size:clamp(22px,6vw,40px);
+    letter-spacing:.2em;
+    color:var(--cyan);
+    text-shadow:0 0 18px rgba(62,230,216,.5);
+    margin:0;
+  }
+  .sub{ color:var(--ink-dim); font-size:12px; letter-spacing:.1em; max-width:320px; line-height:1.6;}
+  .stat-line{ color:var(--amber); font-size:14px; letter-spacing:.1em; }
+  button.btn{
+    font-family:inherit;
+    background:transparent;
+    border:1px solid var(--cyan);
+    color:var(--cyan);
+    padding:10px 26px;
+    font-size:13px;
+    letter-spacing:.2em;
+    cursor:pointer;
+    border-radius:2px;
+    text-transform:uppercase;
+  }
+  button.btn:active{ background:var(--cyan); color:#06131a; }
+  button.btn.danger{ border-color:var(--magenta); color:var(--magenta);}
+  button.btn.danger:active{ background:var(--magenta); color:#1a0610; }
+
+  /* Mobile controls */
+  #touch-controls{
+    position:absolute; inset:0;
+    pointer-events:none;
+    display:none;
+  }
+  #touch-controls.active{ display:block; }
+  .stick-zone{
+    position:absolute; left:18px; bottom:18px;
+    width:120px; height:120px;
+    border-radius:50%;
+    border:1px solid var(--line);
+    background:rgba(15,20,32,.4);
+    pointer-events:auto;
+  }
+  .stick-knob{
+    position:absolute; width:52px; height:52px; border-radius:50%;
+    background:rgba(62,230,216,.25);
+    border:1px solid var(--cyan);
+    left:50%; top:50%;
+    transform:translate(-50%,-50%);
+    pointer-events:none;
+  }
+  .fire-btn{
+    position:absolute; right:22px; bottom:26px;
+    width:86px; height:86px; border-radius:50%;
+    background:rgba(255,61,110,.18);
+    border:1px solid var(--magenta);
+    color:var(--magenta);
+    font-size:11px; letter-spacing:.1em;
+    pointer-events:auto;
+    display:flex; align-items:center; justify-content:center;
+  }
+  .fire-btn.pressed{ background:rgba(255,61,110,.4); }
+
+  #orientation-note{
+    position:absolute; bottom:8px; left:50%; transform:translateX(-50%);
+    color:var(--ink-dim); font-size:10px; letter-spacing:.1em; pointer-events:none;
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="ad-slot top"><span>AD SLOT — 728×90 / 320×50</span></div>
+
+  <div id="stage">
+    <canvas id="game" width="480" height="720"></canvas>
+
+    <div id="hud">
+      <div class="block">
+        <div class="label">SCORE</div>
+        <div class="val" id="scoreVal">0</div>
+      </div>
+      <div class="block" style="text-align:right;">
+        <div class="label">WAVE</div>
+        <div class="val wave" id="waveVal">1</div>
+        <div class="label" style="margin-top:6px;">HULL</div>
+        <div id="healthbar-wrap"><div id="healthbar"></div></div>
+      </div>
+    </div>
+
+    <div id="touch-controls">
+      <div class="stick-zone" id="stickZone">
+        <div class="stick-knob" id="stickKnob"></div>
+      </div>
+      <div class="fire-btn" id="fireBtn">FIRE</div>
+    </div>
+
+    <div class="overlay" id="startOverlay">
+      <h1 class="title">VOID BREACH</h1>
+      <p class="sub">적 함선이 밀려온다. PC는 WASD 이동 + 마우스 조준/클릭 발사.<br>모바일은 왼쪽 스틱으로 이동, 오른쪽 버튼으로 발사(자동 조준).</p>
+      <button class="btn" id="startBtn">START</button>
+    </div>
+
+    <div class="overlay hidden" id="overOverlay">
+      <h1 class="title" style="color:var(--magenta); text-shadow:0 0 18px rgba(255,61,110,.5);">HULL BREACHED</h1>
+      <p class="stat-line" id="finalScore">SCORE 0</p>
+      <button class="btn danger" id="retryBtn">RETRY</button>
+    </div>
+
+    <div id="orientation-note"></div>
+  </div>
+
+  <div class="ad-slot bottom"><span>AD SLOT — 320×50</span></div>
+  <div style="flex:0 0 auto; text-align:center; padding:4px 0; background:#080b12;">
+    <a href="privacy.html" style="color:#5c6b82; font-size:10px; letter-spacing:.1em; font-family:'Courier New',monospace;">개인정보처리방침</a>
+  </div>
+</div>
+
+<script>
+(function(){
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+
+  const isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+  if(isTouch){ document.getElementById('touch-controls').classList.add('active'); }
+
+  const scoreVal = document.getElementById('scoreVal');
+  const waveVal = document.getElementById('waveVal');
+  const healthbar = document.getElementById('healthbar');
+  const startOverlay = document.getElementById('startOverlay');
+  const overOverlay = document.getElementById('overOverlay');
+  const finalScore = document.getElementById('finalScore');
+
+  let keys = {};
+  window.addEventListener('keydown', e=>{ keys[e.key.toLowerCase()]=true; });
+  window.addEventListener('keyup', e=>{ keys[e.key.toLowerCase()]=false; });
+
+  let mouse = {x:W/2, y:H/2, down:false};
+  canvas.addEventListener('mousemove', e=>{
+    const r = canvas.getBoundingClientRect();
+    mouse.x = (e.clientX - r.left) * (W/r.width);
+    mouse.y = (e.clientY - r.top) * (H/r.height);
+  });
+  canvas.addEventListener('mousedown', ()=> mouse.down=true);
+  window.addEventListener('mouseup', ()=> mouse.down=false);
+
+  // Touch stick
+  let stickVec = {x:0, y:0};
+  const stickZone = document.getElementById('stickZone');
+  const stickKnob = document.getElementById('stickKnob');
+  let stickTouchId = null, stickOrigin = {x:0,y:0};
+
+  function stickStart(e){
+    const t = e.changedTouches[0];
+    stickTouchId = t.identifier;
+    const r = stickZone.getBoundingClientRect();
+    stickOrigin = {x: r.left + r.width/2, y: r.top + r.height/2};
+  }
+  function stickMove(e){
+    for(const t of e.changedTouches){
+      if(t.identifier === stickTouchId){
+        let dx = t.clientX - stickOrigin.x;
+        let dy = t.clientY - stickOrigin.y;
+        const max = 40;
+        const dist = Math.min(Math.hypot(dx,dy), max);
+        const ang = Math.atan2(dy,dx);
+        dx = Math.cos(ang)*dist; dy = Math.sin(ang)*dist;
+        stickKnob.style.transform = `translate(${dx-26}px, ${dy-26}px)`;
+        stickVec.x = dx/max; stickVec.y = dy/max;
+      }
+    }
+  }
+  function stickEnd(e){
+    for(const t of e.changedTouches){
+      if(t.identifier === stickTouchId){
+        stickTouchId = null;
+        stickVec = {x:0,y:0};
+        stickKnob.style.transform = 'translate(-50%,-50%)';
+      }
+    }
+  }
+  stickZone.addEventListener('touchstart', stickStart, {passive:true});
+  stickZone.addEventListener('touchmove', stickMove, {passive:true});
+  stickZone.addEventListener('touchend', stickEnd, {passive:true});
+  stickZone.addEventListener('touchcancel', stickEnd, {passive:true});
+
+  const fireBtn = document.getElementById('fireBtn');
+  let firing = false;
+  fireBtn.addEventListener('touchstart', e=>{ e.preventDefault(); firing=true; fireBtn.classList.add('pressed'); }, {passive:false});
+  fireBtn.addEventListener('touchend', e=>{ e.preventDefault(); firing=false; fireBtn.classList.remove('pressed'); }, {passive:false});
+
+  // Game state
+  let state = 'idle'; // idle, playing, over
+  let player, bullets, enemies, particles, score, wave, spawnTimer, waveEnemiesLeft, fireCooldown;
+
+  function resetGame(){
+    player = { x: W/2, y: H-90, r:14, hp:100, maxHp:100, speed:3.4, angle:-Math.PI/2 };
+    bullets = [];
+    enemies = [];
+    particles = [];
+    score = 0;
+    wave = 1;
+    spawnTimer = 0;
+    waveEnemiesLeft = 8;
+    fireCooldown = 0;
+    scoreVal.textContent = '0';
+    waveVal.textContent = '1';
+    healthbar.style.width = '100%';
+  }
+
+  function spawnEnemy(){
+    const x = 30 + Math.random()*(W-60);
+    const hp = 2 + Math.floor(wave/2);
+    enemies.push({
+      x, y:-30, r:14+Math.random()*6,
+      speed: 0.9 + Math.random()*0.6 + wave*0.05,
+      hp, maxHp:hp,
+      wobble: Math.random()*Math.PI*2
+    });
+  }
+
+  function spawnParticles(x,y,color,n){
+    for(let i=0;i<n;i++){
+      particles.push({
+        x,y, vx:(Math.random()-0.5)*4, vy:(Math.random()-0.5)*4,
+        life: 20+Math.random()*10, color
+      });
+    }
+  }
+
+  function nearestEnemyAngle(){
+    let best=null, bd=Infinity;
+    for(const en of enemies){
+      const d = Math.hypot(en.x-player.x, en.y-player.y);
+      if(d<bd){ bd=d; best=en; }
+    }
+    if(best) return Math.atan2(best.y-player.y, best.x-player.x);
+    return player.angle;
+  }
+
+  function update(){
+    // movement
+    let dx=0, dy=0;
+    if(keys['w']||keys['arrowup']) dy -= 1;
+    if(keys['s']||keys['arrowdown']) dy += 1;
+    if(keys['a']||keys['arrowleft']) dx -= 1;
+    if(keys['d']||keys['arrowright']) dx += 1;
+    if(isTouch){ dx += stickVec.x; dy += stickVec.y; }
+    const len = Math.hypot(dx,dy);
+    if(len>0){ dx/=len; dy/=len; }
+    player.x += dx*player.speed*(len>0?1:0);
+    player.y += dy*player.speed*(len>0?1:0);
+    player.x = Math.max(player.r, Math.min(W-player.r, player.x));
+    player.y = Math.max(player.r, Math.min(H-player.r, player.y));
+
+    // aim
+    if(isTouch){
+      player.angle = nearestEnemyAngle();
+    } else {
+      player.angle = Math.atan2(mouse.y-player.y, mouse.x-player.x);
+    }
+
+    // fire
+    fireCooldown--;
+    const wantsFire = isTouch ? firing : mouse.down;
+    if(wantsFire && fireCooldown<=0){
+      bullets.push({
+        x: player.x + Math.cos(player.angle)*18,
+        y: player.y + Math.sin(player.angle)*18,
+        vx: Math.cos(player.angle)*9,
+        vy: Math.sin(player.angle)*9,
+        r:4
+      });
+      fireCooldown = 8;
+    }
+
+    // spawn
+    spawnTimer--;
+    if(spawnTimer<=0 && waveEnemiesLeft>0){
+      spawnEnemy();
+      waveEnemiesLeft--;
+      spawnTimer = Math.max(18, 46 - wave*2);
+    }
+    if(waveEnemiesLeft<=0 && enemies.length===0){
+      wave++;
+      waveEnemiesLeft = 6 + wave*2;
+      waveVal.textContent = String(wave);
+    }
+
+    // bullets
+    for(let i=bullets.length-1;i>=0;i--){
+      const b = bullets[i];
+      b.x+=b.vx; b.y+=b.vy;
+      if(b.x<0||b.x>W||b.y<0||b.y>H){ bullets.splice(i,1); continue; }
+    }
+
+    // enemies
+    for(let i=enemies.length-1;i>=0;i--){
+      const en = enemies[i];
+      en.wobble += 0.05;
+      en.x += Math.sin(en.wobble)*0.6;
+      en.y += en.speed;
+      if(en.y - en.r > H){ enemies.splice(i,1); continue; }
+
+      // collide with player
+      if(Math.hypot(en.x-player.x, en.y-player.y) < en.r+player.r){
+        player.hp -= 18;
+        spawnParticles(en.x,en.y,'#ff3d6e',14);
+        enemies.splice(i,1);
+        healthbar.style.width = Math.max(0,player.hp) + '%';
+        if(player.hp<=0){ gameOver(); return; }
+        continue;
+      }
+
+      // collide with bullets
+      for(let j=bullets.length-1;j>=0;j--){
+        const b = bullets[j];
+        if(Math.hypot(en.x-b.x, en.y-b.y) < en.r+b.r){
+          bullets.splice(j,1);
+          en.hp--;
+          spawnParticles(b.x,b.y,'#3ee6d8',4);
+          if(en.hp<=0){
+            spawnParticles(en.x,en.y,'#ffb03b',18);
+            enemies.splice(i,1);
+            score += 10 * wave;
+            scoreVal.textContent = String(score);
+          }
+          break;
+        }
+      }
+    }
+
+    // particles
+    for(let i=particles.length-1;i>=0;i--){
+      const p = particles[i];
+      p.x+=p.vx; p.y+=p.vy; p.life--;
+      if(p.life<=0) particles.splice(i,1);
+    }
+  }
+
+  function drawShip(x,y,angle,color,r){
+    ctx.save();
+    ctx.translate(x,y);
+    ctx.rotate(angle);
+    ctx.beginPath();
+    ctx.moveTo(r*1.4,0);
+    ctx.lineTo(-r*0.9,r*0.9);
+    ctx.lineTo(-r*0.4,0);
+    ctx.lineTo(-r*0.9,-r*0.9);
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.shadowColor = color;
+    ctx.shadowBlur = 12;
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function draw(){
+    ctx.clearRect(0,0,W,H);
+    // starfield grid feel
+    ctx.strokeStyle = 'rgba(28,37,54,0.5)';
+    ctx.lineWidth=1;
+    for(let gx=0; gx<W; gx+=40){ ctx.beginPath(); ctx.moveTo(gx,0); ctx.lineTo(gx,H); ctx.stroke(); }
+    for(let gy=0; gy<H; gy+=40){ ctx.beginPath(); ctx.moveTo(0,gy); ctx.lineTo(W,gy); ctx.stroke(); }
+
+    // bullets
+    for(const b of bullets){
+      ctx.beginPath();
+      ctx.fillStyle = '#3ee6d8';
+      ctx.shadowColor = '#3ee6d8'; ctx.shadowBlur = 10;
+      ctx.arc(b.x,b.y,b.r,0,Math.PI*2);
+      ctx.fill();
+    }
+    ctx.shadowBlur = 0;
+
+    // enemies
+    for(const en of enemies){
+      drawShip(en.x, en.y, Math.PI/2, '#ff3d6e', en.r);
+      // hp pip
+      if(en.maxHp>1){
+        const w = en.r*2;
+        ctx.fillStyle='rgba(0,0,0,.5)';
+        ctx.fillRect(en.x-w/2, en.y-en.r-10, w, 4);
+        ctx.fillStyle='#ffb03b';
+        ctx.fillRect(en.x-w/2, en.y-en.r-10, w*(en.hp/en.maxHp), 4);
+      }
+    }
+
+    // particles
+    for(const p of particles){
+      ctx.globalAlpha = Math.max(0,p.life/24);
+      ctx.fillStyle = p.color;
+      ctx.fillRect(p.x-2,p.y-2,4,4);
+      ctx.globalAlpha = 1;
+    }
+
+    // player
+    drawShip(player.x, player.y, player.angle, '#3ee6d8', player.r);
+    ctx.shadowBlur = 0;
+  }
+
+  let rafId;
+  function loop(){
+    if(state==='playing'){
+      update();
+      draw();
+    }
+    rafId = requestAnimationFrame(loop);
+  }
+
+  function gameOver(){
+    state = 'over';
+    finalScore.textContent = 'SCORE ' + score;
+    overOverlay.classList.remove('hidden');
+  }
+
+  document.getElementById('startBtn').addEventListener('click', ()=>{
+    resetGame();
+    startOverlay.classList.add('hidden');
+    state = 'playing';
+  });
+  document.getElementById('retryBtn').addEventListener('click', ()=>{
+    resetGame();
+    overOverlay.classList.add('hidden');
+    state = 'playing';
+  });
+
+  draw();
+  loop();
+})();
+</script>
+</body>
+</html>
